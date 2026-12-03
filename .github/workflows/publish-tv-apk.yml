@@ -1,0 +1,31 @@
+name: Publish experimental ARM APK
+on:
+  push:
+    branches: [android-tv]
+    paths: ['.github/workflows/publish-tv-apk.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Retrieve previously successful ARM build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 47090508130 --repo "$GITHUB_REPOSITORY" --name LibreTV-Android-TV-experimental --dir apk
+          mapfile -t files < <(find apk -type f -name '*.apk')
+          test "${#files[@]}" -eq 1
+          cp "${files[0]}" LibreTV-Android-TV-experimental.apk
+          sha256sum LibreTV-Android-TV-experimental.apk > SHA256SUMS
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('LibreTV-Android-TV-experimental.apk') as z:
+              for abi in ('arm64-v8a','armeabi-v7a'):
+                  for lib in ('libnode.so','libbridge.so'):
+                      assert f'lib/{abi}/{lib}' in z.namelist()
+              assert 'assets/server.zip' in z.namelist()
+          PY
+          gh release create android-tv-experimental-1 LibreTV-Android-TV-experimental.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --target 9febdc4eaf5b9a4d79813266b4a8e9106133f7cd --prerelease --title "LibreTV Android TV experimental 1" --notes "Debug APK from successful Actions run 47090508130. ARM64/ARMv7. Experimental, runtime and TV compatibility not yet verified. Corresponding source is the tagged commit; upstream AGPL-3.0 applies."
