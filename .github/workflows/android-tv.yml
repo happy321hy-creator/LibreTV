@@ -68,3 +68,45 @@ jobs:
           name: LibreTV-Android-TV-experimental
           path: android-tv/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Verify ARM APK contents and signature
+        run: |
+          APK=$(find android-tv/app/build/outputs/apk/debug -name '*.apk' | head -1)
+          test -n "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          python3 - "$APK" <<'PY'
+          import sys, zipfile, io
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              names=set(apk.namelist())
+              for abi in ('arm64-v8a','armeabi-v7a'):
+                  for lib in ('libnode.so','libbridge.so'):
+                      assert f'lib/{abi}/{lib}' in names, (abi,lib)
+              with zipfile.ZipFile(io.BytesIO(apk.read('assets/server.zip'))) as server:
+                  assert 'server.js' in server.namelist()
+                  assert any(n.startswith('.next/static/') for n in server.namelist())
+          print('ARM APK signature, native libraries and server assets verified')
+          PY
+      - name: Build separate x86_64 emulator APK
+        run: |
+          sed -i "s/abiFilters 'arm64-v8a', 'armeabi-v7a'/abiFilters 'x86_64'/" android-tv/app/build.gradle
+          gradle -p android-tv :app:assembleDebug --stacktrace
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android emulator startup smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: bash android-tv/smoke-test.sh
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke-diagnostics
+          path: android-tv/smoke-output/
+          if-no-files-found: ignore
