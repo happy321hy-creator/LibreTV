@@ -50,6 +50,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: android-actions/setup-android@v3
       - run: sdkmanager 'platforms;android-35' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - run: gradle -p android-tv :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
