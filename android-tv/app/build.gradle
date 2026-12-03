@@ -9,7 +9,7 @@ android {
  versionCode 1
  versionName '2.24.1-experimental'
  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
- externalNativeBuild { cmake { cppFlags '-std=c++20' } }
+ externalNativeBuild { cmake { cppFlags '-std=c++20'; arguments '-DANDROID_STL=c++_shared' } }
  }
  ndkVersion '27.2.12479018'
  externalNativeBuild { cmake { path 'CMakeLists.txt'; version '3.22.1' } }
