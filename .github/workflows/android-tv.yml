@@ -1,0 +1,59 @@
+name: Android TV APK
+on:
+  push:
+    branches: [android-tv]
+    paths: ['android-tv/**', '.github/workflows/android-tv.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+        env:
+          DOCKER_BUILD: '1'
+          NEXT_TELEMETRY_DISABLED: '1'
+      - name: Package upstream standalone
+        run: |
+          mkdir -p android-tv/app/src/main/assets
+          cp -r .next/static .next/standalone/.next/static
+          cp -r public .next/standalone/public
+          find .next/standalone -name '*.node' -delete
+          cd .next/standalone
+          zip -qr ../../android-tv/app/src/main/assets/server.zip .
+      - name: Fetch Android Node SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/node-sdk android-tv/app/libnode
+          gh release download --repo fogtape/nodejs-mobile --pattern 'nodejs-mobile-android-24.22.0-0.zip' --dir /tmp/node-sdk 24.22.0-0 || gh release download --repo fogtape/nodejs-mobile --pattern 'nodejs-mobile-android-24.22.0-0.zip' --dir /tmp/node-sdk v24.22.0-0
+          unzip -q /tmp/node-sdk/*.zip -d /tmp/node-sdk/unpacked
+          find /tmp/node-sdk/unpacked -name libnode.so -print
+          lib=$(find /tmp/node-sdk/unpacked -path '*/arm64-v8a/libnode.so' | head -1)
+          test -n "$lib"
+          cp -r "$(dirname "$(dirname "$lib")")" android-tv/app/libnode/bin
+          header=$(find /tmp/node-sdk/unpacked -name node.h | head -1)
+          test -n "$header"
+          mkdir -p android-tv/app/libnode/include
+          cp -r "$(dirname "$header")" android-tv/app/libnode/include/node
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: sdkmanager 'platforms;android-35' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - run: gradle -p android-tv :app:assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LibreTV-Android-TV-experimental
+          path: android-tv/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
